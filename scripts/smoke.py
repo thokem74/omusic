@@ -5,6 +5,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import struct
@@ -26,7 +27,8 @@ def run(binary):
             subprocess.run(
                 ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                  "sine=frequency=440:duration=8", "-metadata", f"title={title}",
-                 "-metadata", "artist=Aster", "-metadata", "album_artist=Aster",
+                 "-metadata", f"artist={'Aster' if number == 1 else 'Mira'}",
+                 "-metadata", "album_artist=Zed",
                  "-metadata", "album=Signals", "-metadata", f"track={number}",
                  str(music / f"{number}.mp3")], check=True,
             )
@@ -81,10 +83,43 @@ def run(binary):
                          "org.mpris.MediaPlayer2.Player", name, *args)
             assert result.returncode == 0, result.stderr
 
+        def redraw(width):
+            # A resize forces a complete frame instead of incremental terminal updates.
+            drain()
+            output.clear()
+            fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, width, 0, 0))
+            process.send_signal(signal.SIGWINCH)
+            wait(lambda: b"e errors" in output, "complete resized browser frame")
+            return re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", output.decode(errors="replace"))
+
+        def keys(value, expected):
+            drain()
+            output.clear()
+            os.write(master, value)
+            wait(lambda: expected.encode() in output, f"keyboard navigation to {expected}")
+
         try:
             wait(lambda: b"First" in output and b"Last" in output, "scanned tracks in TUI")
             assert "Stopped" in property_value("PlaybackStatus")
-            os.write(master, b"\r\r\r")
+            artists = redraw(70)
+            assert "Album artists" in artists, artists
+            assert "Zed" in artists and "Aster" not in artists and "Mira" not in artists, artists
+            keys(b"\r", "Signals")
+            albums = redraw(71)
+            assert "Albums · Zed" in albums and "Appears on" not in albums, albums
+            keys(b"/Mira\r", "Appears on")
+            albums = redraw(72)
+            assert "Albums · Mira" in albums and "Appears on" in albums, albums
+            keys(b"\r", "◆")
+            tracks = redraw(73)
+            assert "First" in tracks and "Last" in tracks and "◆" in tracks, tracks
+            keys(b"h", "Appears on")
+            keys(b"h", "artists")
+            artists = redraw(75)
+            assert "Album artists" in artists and "Mira" not in artists, artists
+            os.write(master, b"k")
+            redraw(120)
+            os.write(master, b"jjj\r\r\r")
             wait(lambda: "Playing" in property_value("PlaybackStatus"), "keyboard playback")
             wait(lambda: "First" in property_value("Metadata"), "desktop track metadata")
             if stale_events:

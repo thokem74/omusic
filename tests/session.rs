@@ -50,6 +50,74 @@ fn scan(session: &mut Session, root: &Path) {
 }
 
 #[test]
+fn album_artists_exclude_track_only_contributors_without_hiding_their_albums() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().join("music");
+    for (folder, file, artist, credit) in [
+        ("Compilation", "1", "Mira", Some("Various Artists")),
+        ("Compilation", "2", "Aster", Some("Various Artists")),
+        ("Solo", "1", "Aster", Some("Aster")),
+        ("Solo", "2", "Guest\0Other", Some("Aster")),
+        ("Inferred", "1", "Shared", None),
+        ("Inferred", "2", "Shared", None),
+        ("Missing", "1", "One", None),
+        ("Missing", "2", "Two", None),
+        ("Conflict", "1", "One", Some("One")),
+        ("Conflict", "2", "Two", Some("Two")),
+        ("Combined", "1", "AC/DC feat. Guest", Some("AC/DC")),
+    ] {
+        mp3(
+            &root.join(format!("{folder}/{file}.mp3")),
+            file,
+            artist,
+            credit,
+            1,
+            1,
+        );
+    }
+    let source = fs::read(root.join("Solo/2.mp3")).unwrap();
+    let mut session = Session::open(&scratch.path().join("db")).unwrap();
+    scan(&mut session, &root);
+
+    assert_eq!(
+        session.collection().album_artists(),
+        ["AC/DC", "Aster", "Shared", "Various Artists"]
+    );
+    for artist in ["Mira", "Guest", "Other", "AC/DC feat. Guest"] {
+        assert!(
+            session.search(artist).iter().any(
+                |result| matches!(result, omusic::SearchResult::Artist(name) if name == artist)
+            )
+        );
+        let contributions = session.collection().appears_on(artist);
+        assert_eq!(contributions.len(), 1);
+        assert!(!contributions[0].tracks.is_empty());
+    }
+    assert!(
+        !session
+            .search("feat.")
+            .iter()
+            .any(|result| matches!(result, omusic::SearchResult::Artist(name) if name == "feat."))
+    );
+    let aster_albums = session.collection().albums_for_artist("Aster");
+    assert_eq!(aster_albums.len(), 2);
+    assert_eq!(aster_albums[0].artist, "Aster");
+    assert_eq!(aster_albums[1].artist, "Various Artists");
+    let compilation = session.collection().appears_on("Mira")[0];
+    assert_eq!(compilation.tracks.len(), 2);
+    assert_eq!(
+        session
+            .collection()
+            .albums
+            .iter()
+            .filter(|a| a.warning)
+            .count(),
+        1
+    );
+    assert_eq!(fs::read(root.join("Solo/2.mp3")).unwrap(), source);
+}
+
+#[test]
 fn a_new_session_opens_without_music_or_playback() {
     let scratch = tempfile::tempdir().unwrap();
     Session::open(&scratch.path().join("collection.sqlite3")).unwrap();

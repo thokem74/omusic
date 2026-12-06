@@ -29,3 +29,15 @@ Verified the packaged executable's version and runtime linkage, packaged desktop
 - Audible output and live Omarchy media-key/theme/launcher observation remain target-desktop checks. The tests validate MPRIS and launcher routing in isolation; they do not claim to have heard audio or operated the user's desktop.
 - The package was built and verified through isolated extraction, not installed into the user's system with pacman. No system configuration was changed.
 - GitHub Actions is configured but has not been run remotely; local checks passed. Commits and the prototype archive branch have not been pushed.
+
+# Issue #2 verification
+
+Implemented [Album artists column membership](https://github.com/thokem74/omusic/issues/2). The column, its navigation, and the library count use resolved album display credits. Search and valid browsing contexts retain track-only contributors and their complete Appears on albums. Fresh or invalid browsing contexts fall back to an album artist.
+
+The session regression covers compilations, guests, an artist with both album and track contributions, shared inferred credits, Various Artists fallbacks, conflicting credits, explicit contributors, combined credits, and source-file preservation. The terminal smoke fixture uses an album artist that sorts after its track contributors, checks initial album-artist selection, excludes track-only artists from the column, opens a contributor through search, retains the complete album and contribution marker across redraws, and returns to album-only navigation.
+
+The targeted tests failed before their respective changes. Final formatting, all-target compilation, Clippy with warnings denied, and documentation generation with warnings denied passed. The full workspace suite passed once after the final code changes: eleven session tests and two process integration tests, with documentation-test discovery retained. Process tests ran outside the restricted sandbox to permit an isolated D-Bus server and pseudo-terminal.
+
+Independent Standards and Spec reviews compared the working changes with starting commit `3d2436724f69cfc15bb054ea67e24e6967bd3d23`. The Spec review identified the initial-selection edge; a failing terminal regression reproduced it before the fix. Follow-up reviews reported zero remaining findings on either axis.
+
+Validation uses generated MP3 fixtures and audio-free playback. The real-collection and target-desktop limitations above still apply. The Arch package has not been rebuilt for this update.

@@ -42,7 +42,7 @@ impl Ui {
     pub fn sync(&mut self, session: &Session) {
         let artists = session.collection().artists();
         if !artists.contains(&self.browse.artist)
-            && let Some(artist) = artists.first()
+            && let Some(artist) = session.collection().album_artists().first()
         {
             self.browse.artist = artist.clone();
         }
@@ -272,12 +272,12 @@ impl Ui {
         }
         match self.browse.pane {
             0 => {
-                let artists = session.collection().artists();
-                let current = artists
+                let artists = session.collection().album_artists();
+                let next = artists
                     .iter()
                     .position(|a| a == &self.browse.artist)
-                    .unwrap_or(0);
-                if let Some(artist) = artists.get(move_index(current, artists.len())) {
+                    .map_or(0, |current| move_index(current, artists.len()));
+                if let Some(artist) = artists.get(next) {
                     self.browse.artist = artist.clone();
                     self.browse.album.clear();
                     self.browse.track = 0;
@@ -319,8 +319,8 @@ impl Ui {
         let state = session.state();
         frame.render_widget(
             Paragraph::new(format!(
-                " omusic.   Library                     {} artists · {} albums · {} tracks{}",
-                session.collection().artists().len(),
+                " omusic.   Library                     {} album artists · {} albums · {} tracks{}",
+                session.collection().album_artists().len(),
                 session.collection().albums.len(),
                 session.collection().tracks.len(),
                 if session.is_scanning() {
@@ -456,10 +456,10 @@ impl Ui {
     ) {
         let (title, items, selected) = match pane {
             0 => {
-                let artists = session.collection().artists();
+                let artists = session.collection().album_artists();
                 let selected = artists.iter().position(|a| a == &self.browse.artist);
                 (
-                    " Artists ".to_string(),
+                    " Album artists ".to_string(),
                     artists.into_iter().map(ListItem::new).collect::<Vec<_>>(),
                     selected,
                 )

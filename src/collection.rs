@@ -48,10 +48,20 @@ impl Collection {
     pub fn album(&self, id: &str) -> Option<&Album> {
         self.albums.iter().find(|a| a.id == id)
     }
-    pub fn artists(&self) -> Vec<String> {
+    /// Resolved album display credits used by the Album artists column.
+    pub fn album_artists(&self) -> Vec<String> {
         self.albums
             .iter()
             .map(|a| a.artist.clone())
+            .filter(|a| !a.is_empty())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+    /// All searchable artist identities, including track-only contributors.
+    pub fn artists(&self) -> Vec<String> {
+        self.album_artists()
+            .into_iter()
             .chain(self.tracks.iter().flat_map(|t| t.contributors.clone()))
             .filter(|a| !a.is_empty())
             .collect::<BTreeSet<_>>()
