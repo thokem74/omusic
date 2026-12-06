@@ -2,12 +2,14 @@
 """Run inside dbus-run-session; exercise the actual TUI, mpv, and MPRIS."""
 
 import fcntl
+import json
 import os
 from pathlib import Path
 import pty
 import re
 import select
 import signal
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -16,14 +18,43 @@ import termios
 import time
 
 
-def run(binary):
+def seed_collection(root, count):
+    """Seed cached metadata, without touching music or the user's database."""
+    tracks, albums = [], []
+    for i in range(count):
+        album_number = i // 15
+        artist = f"Artist {album_number % 100:03}"
+        album_id = f"a{album_number}"
+        title = f"Album {album_number:04}"
+        if i % 15 == 0:
+            albums.append(dict(id=album_id, title=title, artist=artist, tracks=[],
+                               inferred_artist=False, warning=False))
+        albums[-1]["tracks"].append(f"t{i}")
+        tracks.append(dict(id=f"t{i}", path=str(root / "music" / f"{i}.mp3"),
+                           album_id=album_id, album=title, album_artist=artist,
+                           title=f"Track {i:05}", artist=artist, contributors=[artist],
+                           disc=1, number=i % 15 + 1, duration=120.0))
+    albums.sort(key=lambda a: (a["artist"], a["title"], a["id"]))
+    state = root / "state" / "omusic"
+    state.mkdir(parents=True)
+    with sqlite3.connect(state / "collection.sqlite3") as database:
+        database.execute("CREATE TABLE snapshots(name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+        database.execute("INSERT INTO snapshots VALUES (?, ?)",
+                         ("collection", json.dumps(dict(tracks=tracks, albums=albums))))
+    return len(albums)
+
+
+def run(binary, latency_tracks=None):
     with tempfile.TemporaryDirectory(prefix="omusic-smoke-") as temporary:
         root = Path(temporary)
         music = root / "music" / "Album"
-        music.mkdir(parents=True)
+        if latency_tracks is None:
+            music.mkdir(parents=True)
+        else:
+            album_count = seed_collection(root, latency_tracks)
         runtime = root / "run"
         runtime.mkdir(mode=0o700)
-        for number, title in [(1, "First"), (2, "Last")]:
+        for number, title in ([] if latency_tracks else [(1, "First"), (2, "Last")]):
             subprocess.run(
                 ["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
                  "sine=frequency=440:duration=8", "-metadata", f"title={title}",
@@ -68,7 +99,7 @@ def run(binary):
                 if condition():
                     return
                 assert process.poll() is None, output.decode(errors="replace")
-                time.sleep(0.04)
+                time.sleep(0.002 if latency_tracks else 0.04)
             raise AssertionError(f"Timed out: {description}\n" + output.decode(errors="replace"))
 
         def bus(*args):
@@ -99,6 +130,26 @@ def run(binary):
             wait(lambda: expected.encode() in output, f"keyboard navigation to {expected}")
 
         try:
+            if latency_tracks:
+                # The unavailable fixture root preserves the seeded collection and
+                # acknowledges completion of startup scanning before measurement.
+                wait(lambda: b"Collection folder unavailable" in output, "startup scan finished")
+                assert "Stopped" in property_value("PlaybackStatus")
+                timings = []
+                for _ in range(5):
+                    drain()
+                    output.clear()
+                    started = time.monotonic()
+                    os.write(master, b"j?")
+                    wait(lambda: b"any key to close" in output, "scroll then Help")
+                    timings.append(round((time.monotonic() - started) * 1000, 1))
+                    os.write(master, b"\x1b")
+                    time.sleep(0.15)
+                    drain()
+                print(json.dumps(dict(tracks=latency_tracks, albums=album_count,
+                                      response_ms=timings, budget_ms=200)), flush=True)
+                assert max(timings) < 200, "Scroll plus Help exceeded the 200 ms release-build budget"
+                return
             wait(lambda: b"First" in output and b"Last" in output, "scanned tracks in TUI")
             assert "Stopped" in property_value("PlaybackStatus")
             artists = redraw(70)
@@ -180,4 +231,9 @@ def run(binary):
 
 
 if __name__ == "__main__":
-    run(str(Path(sys.argv[1]).resolve()))
+    binary = str(Path(sys.argv[1]).resolve())
+    if sys.argv[2:] == ["--latency"]:
+        for count in (1000, 3000, 10834):
+            run(binary, latency_tracks=count)
+    else:
+        run(binary)

@@ -302,7 +302,6 @@ impl Ui {
                 self.browse.track = move_index(self.browse.track, len);
             }
         }
-        self.sync(session);
     }
     pub fn draw(&self, frame: &mut Frame, session: &Session, theme: Theme) {
         let area = frame.area();

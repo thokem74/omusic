@@ -1,7 +1,7 @@
 use id3::{Tag, TagLike};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     fs,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -69,15 +69,15 @@ impl Collection {
             .collect()
     }
     pub fn appears_on(&self, artist: &str) -> Vec<&Album> {
+        let contributions: HashSet<_> = self
+            .tracks
+            .iter()
+            .filter(|t| t.contributors.iter().any(|c| c == artist))
+            .map(|t| t.album_id.as_str())
+            .collect();
         self.albums
             .iter()
-            .filter(|a| {
-                a.artist != artist
-                    && a.tracks.iter().any(|id| {
-                        self.track(id)
-                            .is_some_and(|t| t.contributors.iter().any(|c| c == artist))
-                    })
-            })
+            .filter(|a| a.artist != artist && contributions.contains(a.id.as_str()))
             .collect()
     }
     pub fn albums_for_artist(&self, artist: &str) -> Vec<&Album> {

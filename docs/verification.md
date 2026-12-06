@@ -41,3 +41,29 @@ The targeted tests failed before their respective changes. Final formatting, all
 Independent Standards and Spec reviews compared the working changes with starting commit `3d2436724f69cfc15bb054ea67e24e6967bd3d23`. The Spec review identified the initial-selection edge; a failing terminal regression reproduced it before the fix. Follow-up reviews reported zero remaining findings on either axis.
 
 Validation uses generated MP3 fixtures and audio-free playback. The real-collection and target-desktop limitations above still apply. The Arch package has not been rebuilt for this update.
+
+# Issue #3 verification
+
+Implemented [responsive album browsing](https://github.com/thokem74/omusic/issues/3) by replacing nested full-collection track lookups in Appears on with one contributor pass and one ordered album pass. Album identity deduplicates contributions without changing display order. Navigation now performs its final browsing synchronization once rather than twice within a keypress. Persistence and public browsing results are unchanged.
+
+## Release latency measurement
+
+Ran the optional terminal harness on the reference machine (Intel Core i7-8700 at 3.20 GHz, x86_64 Linux) using the pinned Rust toolchain and `cargo build --release --locked`. Both measurements used the same fixture and harness: isolated SQLite snapshots, D-Bus, a 120-column terminal, stopped audio-free playback, an empty queue, and completed startup scanning. Synthetic collections have 15 tracks per album and up to 100 artist credits. Timings measure sending a scroll key followed by Help until the Help heading appears.
+
+| Tracks | Albums | Before: five responses (ms) | After: five responses (ms) |
+| --- | --- | --- | --- |
+| 1,000 | 67 | 12.6, 14.6, 12.6, 12.6, 23.0 | 2.1, 2.1, 2.1, 2.1, 2.1 |
+| 3,000 | 200 | 112.6, 141.8, 144.1, 142.1, 112.8 | 4.2, 4.2, 4.2, 4.2, 4.3 |
+| 10,834 | 723 | 1457.1, 2041.6, 2171.9, 1968.0, 1989.2 | 8.4, 8.3, 10.6, 8.5, 8.4 |
+
+The harness failed the 200 ms budget before the fix and passed afterward at every size. It samples terminal output every 2 ms, so results near that resolution should not be read as precise sub-millisecond measurements. The optional timing check is separate from the default correctness suite; README documents its command.
+
+The added session regression checks owned albums before Appears on, ordered and unique contribution membership, multiple explicit contributors, full album contents, unchanged source files, and removal of stale memberships after rescanning. Existing terminal checks cover contributor search, complete albums, highlighting, and album-only navigation.
+
+Final formatting, all-target compilation, Clippy with warnings denied, and documentation generation with warnings denied passed. The full workspace suite passed once after the final code changes: twelve session tests, two process integration tests, and documentation-test discovery. Independent Standards and Spec reviews compared the working changes with starting commit `d3b2d26997252f7618bb0ab3a025dcb9bd200d53`; both reported zero findings.
+
+## Follow-up opportunities
+
+Repeated artist/query construction during redraws, formatting off-screen search results, full-session serialization on browsing and position updates, and desktop state publication after browsing-only keys remain follow-up profiling candidates. Their individual latency contributions have not been established by these measurements. This update changes no save timing, scan policy, search semantics, or database architecture.
+
+Measurements use synthetic cached metadata rather than the user's collection. Audible output, target-desktop integration, and package rebuilding were not part of this performance check.

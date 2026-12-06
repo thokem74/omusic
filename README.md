@@ -80,4 +80,13 @@ See [the development policy](docs/development.md) for official Rust conventions 
 
 The real-collection path has not been supplied, so fixture validation must not be represented as validation against that collection. Audible playback and the live Omarchy launcher/media-key path require a target-desktop check before claiming that validation.
 
+Run the optional browsing latency check separately from the correctness suite:
+
+```sh
+cargo build --release --locked
+dbus-run-session -- python3 scripts/smoke.py target/release/omusic --latency
+```
+
+It uses isolated synthetic cached collections of 1,000, 3,000, and 10,834 tracks, with stopped playback and an empty queue. Each size measures five scroll-plus-Help interactions and checks a 200 ms response budget. Timings depend on the machine; this check is deliberately outside the default test suite.
+
 The [specification](https://github.com/thokem74/omusic/issues/1), [design](docs/design.md), [glossary](GLOSSARY.md), and [architecture decision](docs/adr/0001-application-owned-playback-session.md) describe the agreed scope. The five browser UX prototypes are preserved on the local `prototype/ux-library` branch; A — Library is the selected reference. They are throwaway code and are not shipped as the application.

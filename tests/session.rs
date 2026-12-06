@@ -118,6 +118,56 @@ fn album_artists_exclude_track_only_contributors_without_hiding_their_albums() {
 }
 
 #[test]
+fn appears_on_keeps_album_order_and_unique_membership_after_rescanning() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().join("music");
+    for (folder, file, artist, credit) in [
+        ("Early", "1", "Aster", "Alpha"),
+        ("Early", "2", "Aster\0Guest", "Alpha"),
+        ("Own", "1", "Aster", "Aster"),
+        ("Late", "1", "Aster", "Zed"),
+        ("Late", "2", "Other", "Zed"),
+        ("Unrelated", "1", "Other", "Other"),
+    ] {
+        mp3(
+            &root.join(format!("{folder}/{file}.mp3")),
+            file,
+            artist,
+            Some(credit),
+            1,
+            1,
+        );
+    }
+    let mut session = Session::open(&scratch.path().join("db")).unwrap();
+    scan(&mut session, &root);
+    let source = fs::read(root.join("Early/2.mp3")).unwrap();
+    let albums = session.collection().albums_for_artist("Aster");
+    assert_eq!(
+        albums.iter().map(|a| a.artist.as_str()).collect::<Vec<_>>(),
+        ["Aster", "Alpha", "Zed"]
+    );
+    let appearances = session.collection().appears_on("Aster");
+    assert_eq!(
+        appearances
+            .iter()
+            .map(|a| a.artist.as_str())
+            .collect::<Vec<_>>(),
+        ["Alpha", "Zed"]
+    );
+    assert_eq!(appearances[0].tracks.len(), 2);
+    assert_eq!(appearances[1].tracks.len(), 2);
+    assert_eq!(session.collection().appears_on("Guest").len(), 1);
+    assert!(session.collection().appears_on("Unknown").is_empty());
+    assert_eq!(fs::read(root.join("Early/2.mp3")).unwrap(), source);
+
+    fs::remove_dir_all(root.join("Early")).unwrap();
+    scan(&mut session, &root);
+    assert_eq!(session.collection().appears_on("Aster").len(), 1);
+    assert_eq!(session.collection().appears_on("Aster")[0].artist, "Zed");
+    assert!(session.collection().appears_on("Guest").is_empty());
+}
+
+#[test]
 fn a_new_session_opens_without_music_or_playback() {
     let scratch = tempfile::tempdir().unwrap();
     Session::open(&scratch.path().join("collection.sqlite3")).unwrap();
