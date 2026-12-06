@@ -152,6 +152,7 @@ def run(binary, latency_tracks=None):
                 return
             wait(lambda: b"First" in output and b"Last" in output, "scanned tracks in TUI")
             assert "Stopped" in property_value("PlaybackStatus")
+            wait(lambda: "true" in property_value("CanPlay"), "album playback available with an empty queue")
             artists = redraw(70)
             assert "Album artists" in artists, artists
             assert "Zed" in artists and "Aster" not in artists and "Mira" not in artists, artists
@@ -183,6 +184,30 @@ def run(binary, latency_tracks=None):
                 assert process.returncode == 0
                 print("PASS: delayed EOF is not attributed to the replacement track")
                 return
+            # Browser playback has not implicitly populated the explicit queue.
+            keys(b"Q", "0 entries")
+            keys(b"\r?", "any key to close")
+            assert "First" in property_value("Metadata"), "Enter on an empty queue must not switch playback"
+            keys(b"xQ", "Tracks")
+            # Add the highlighted track, then a complete album while queue playback runs.
+            keys(b"jaQ", "1 entries")
+            assert "First" in property_value("Metadata"), "Append must not interrupt album playback"
+            os.write(master, b"\r")
+            wait(lambda: "Last" in property_value("Metadata"), "explicit queue playback")
+            keys(b"QhaQ", "3 entries")
+            os.write(master, b"z")
+            wait(lambda: "true" in property_value("Shuffle"), "queue shuffle exposed to desktop")
+            # Manual browser playback preserves the queue and ignores its shuffle setting.
+            os.write(master, b"Qlk\r")
+            wait(lambda: "First" in property_value("Metadata"), "browser track exits queue mode")
+            wait(lambda: "false" in property_value("Shuffle"), "album mode ignores queue shuffle")
+            keys(b"Q", "3 entries")
+            os.write(master, b"\r")
+            wait(lambda: "Last" in property_value("Metadata"), "retained queue reactivation")
+            # Clearing the active queue falls back to the browser's selected First track.
+            os.write(master, b"C")
+            wait(lambda: "First" in property_value("Metadata"), "clear active queue returns to album mode")
+            keys(b"Q", "Tracks")
             call("Pause")
             wait(lambda: "Paused" in property_value("PlaybackStatus"), "MPRIS pause")
             call("Next")
@@ -194,15 +219,14 @@ def run(binary, latency_tracks=None):
             wait(lambda: property_value("Position") != before, "MPRIS seek")
             repeat_launch = subprocess.run([binary], env=env, capture_output=True, text=True, timeout=5)
             assert repeat_launch.returncode == 0 and "already running" in repeat_launch.stdout
-            os.write(master, b"?")
-            wait(lambda: b"Controls" in output or b"help" in output, "help")
-            os.write(master, b"\x1b")
+            keys(b"?", "any key to close")
+            keys(b"xQ", "0 entries")
             fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 20, 60, 0, 0))
             process.send_signal(signal.SIGWINCH)
-            os.write(master, b"Q")
             wait(lambda: b"reorder" in output, "queue view")
             os.write(master, b"C")
-            wait(lambda: "First" not in property_value("Metadata"), "clear queue")
+            wait(lambda: "Last" in property_value("Metadata"), "clearing an empty queue preserves album playback")
+            assert "Playing" in property_value("PlaybackStatus")
             os.write(master, b"q")
             process.wait(timeout=5)
             assert process.returncode == 0, output.decode(errors="replace")
@@ -214,6 +238,9 @@ def run(binary, latency_tracks=None):
                                        stderr=reopened, env=env, start_new_session=True)
             os.close(reopened)
             wait(lambda: "Stopped" in property_value("PlaybackStatus"), "stopped restoration")
+            assert "Last" in property_value("Metadata"), "album track metadata survives restoration without a queue"
+            call("Play")
+            wait(lambda: "Playing" in property_value("PlaybackStatus"), "resume restored album mode")
             process.send_signal(signal.SIGHUP)
             process.wait(timeout=5)
             assert process.returncode == 0

@@ -164,7 +164,7 @@ impl Controls {
     }
     #[zbus(property)]
     fn shuffle(&self) -> bool {
-        self.0.state().shuffle
+        self.0.state().effective_shuffle()
     }
     #[zbus(property)]
     fn set_shuffle(&self, shuffle: bool) {
@@ -172,7 +172,7 @@ impl Controls {
     }
     #[zbus(property)]
     fn loop_status(&self) -> &str {
-        repeat_status(self.0.state().repeat)
+        repeat_status(self.0.state().effective_repeat())
     }
     #[zbus(property)]
     fn set_loop_status(&self, value: &str) {
@@ -198,15 +198,15 @@ impl Controls {
     }
     #[zbus(property)]
     fn can_go_next(&self) -> bool {
-        !self.0.state().queue.is_empty()
+        self.0.state().current_track().is_some()
     }
     #[zbus(property)]
     fn can_go_previous(&self) -> bool {
-        !self.0.state().queue.is_empty()
+        self.0.state().current_track().is_some()
     }
     #[zbus(property)]
     fn can_play(&self) -> bool {
-        !self.0.state().queue.is_empty()
+        self.0.state().can_play()
     }
     #[zbus(property)]
     fn can_pause(&self) -> bool {
@@ -246,8 +246,19 @@ impl Desktop {
         changed.insert("PlaybackStatus", Value::from(status(state)));
         changed.insert("Metadata", Value::from(metadata(state)));
         changed.insert("Volume", Value::from(state.volume / 100.0));
-        changed.insert("Shuffle", Value::from(state.shuffle));
-        changed.insert("LoopStatus", Value::from(repeat_status(state.repeat)));
+        changed.insert("Shuffle", Value::from(state.effective_shuffle()));
+        changed.insert("CanPlay", Value::from(state.can_play()));
+        changed.insert("CanGoNext", Value::from(state.current_track().is_some()));
+        changed.insert(
+            "CanGoPrevious",
+            Value::from(state.current_track().is_some()),
+        );
+        changed.insert("CanPause", Value::from(state.current_track().is_some()));
+        changed.insert("CanSeek", Value::from(state.current_track().is_some()));
+        changed.insert(
+            "LoopStatus",
+            Value::from(repeat_status(state.effective_repeat())),
+        );
         self.connection.emit_signal(
             None::<&str>,
             PATH,

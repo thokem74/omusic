@@ -1,6 +1,6 @@
 # Omusic design
 
-Status: agreed, including the playback-mode follow-up. The user confirmed shared understanding and requested documentation updates only, without implementation. [Issue #1](https://github.com/thokem74/omusic/issues/1) records the original first-version specification; the playback contract below supersedes its single-queue rules. The playback-mode changes are not implemented or verified.
+Status: agreed, including the playback-mode follow-up, published as [issue #4](https://github.com/thokem74/omusic/issues/4) with user-approved test seams. The user subsequently requested implementation of issue #4. [Issue #1](https://github.com/thokem74/omusic/issues/1) records the original first-version specification; the playback contract below supersedes its single-queue rules. Implementation validation is recorded in [verification.md](verification.md).
 
 ## Confirmed decisions
 
@@ -85,7 +85,7 @@ The user confirmed all album-credit refinements. Opening an album from Appears o
 
 ## Playback modes
 
-The user confirmed the following replacement for the original single-queue playback model, including all seven clarification answers and final shared understanding. These rules are the agreed target behavior; implementation remains pending by explicit user request.
+The user confirmed the following replacement for the original single-queue playback model, including all seven clarification answers and final shared understanding, then requested implementation through issue #4.
 
 - Album mode is the default. Advance through tracks in disc/track order, then albums in browser order within the album artist, then album artists in browser order. Stop after the final track of the collection. Play compilations once under their album artist; Appears on does not duplicate traversal.
 - Only `a` adds entries to the queue. With the albums column active, add the selected complete album; with the tracks column active, add the selected track. Adding preserves existing entries.
@@ -100,7 +100,7 @@ The user confirmed the following replacement for the original single-queue playb
 - Space pauses or resumes the current playback mode. Enter on a queue entry explicitly activates queue mode. If no playback has been started, Space starts album mode from the browser selection.
 - Remember playback mode, current track, and playback position across launches along with the existing session state. Reopen stopped; Space resumes the remembered mode at the saved position.
 
-No application behavior has been changed or tested for this follow-up. The original issue #1 and prior verification records describe the earlier implementation; they are not evidence that these playback-mode acceptance criteria pass.
+The original issue #1 and its verification records describe the earlier implementation. See issue #4's record in [verification.md](verification.md) for validation of the replacement playback contract.
 
 ## Handoff
 

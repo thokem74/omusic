@@ -25,7 +25,9 @@ This interview replaces the prior playback contract. The user explicitly confirm
 | Playback modes, consistency clarification | Album artists target | With Album artists active, start the first track of the selected album artist's first album. |
 | Playback modes, consistency clarification | Toolchain status | Update the stale pending-release statement to the existing pinned release, Rust 1.98.1. |
 
-The complete agreed contract and acceptance criteria are captured in [design.md](design.md#playback-modes). The glossary defines both playback modes and the expanded session. Application behavior is unchanged; implementation and verification of the new contract remain pending. The original issue #1 describes the previous contract.
+The complete agreed contract and acceptance criteria are captured in [design.md](design.md#playback-modes). The glossary defines both playback modes and the expanded session. The user subsequently requested implementation of issue #4; implementation validation belongs in [verification.md](verification.md). The original issue #1 describes the previous contract.
+
+The user approved reuse of the application-session command/event/state interface as the primary test seam and the existing terminal/process harness for supplementary integration checks. The complete specification is published as [issue #4](https://github.com/thokem74/omusic/issues/4), labelled `ready-for-agent`; publication did not start implementation.
 
 Scope: reconcile every question already asked in this conversation with the user's answers and the saved design. This checks design agreement, not implementation or runtime behavior.
 

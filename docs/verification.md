@@ -1,4 +1,4 @@
-The agreed [playback-mode follow-up](design.md#playback-modes) is documentation only. The verification records below cover the earlier implementation and do not validate the new playback contract. No implementation or runtime checks were performed for the documentation update.
+Verification records are scoped to their issue. Issues #1–#3 describe the implementation before the [playback-mode follow-up](design.md#playback-modes); issue #4 records validation of the replacement playback contract.
 
 # Issue #1 verification
 

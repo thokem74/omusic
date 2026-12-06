@@ -11,7 +11,14 @@ pub enum Repeat {
     Queue,
 }
 
-#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlaybackMode {
+    #[default]
+    Album,
+    Queue,
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Browse {
     pub artist: String,
     pub album: String,
@@ -25,6 +32,10 @@ pub struct State {
     pub browse: Browse,
     pub queue: Vec<Track>,
     pub current: Option<usize>,
+    #[serde(default)]
+    pub mode: PlaybackMode,
+    #[serde(default)]
+    pub album_track: Option<Track>,
     pub playing: bool,
     #[serde(default)]
     pub stopped: bool,
@@ -47,6 +58,8 @@ impl Default for State {
             browse: Browse::default(),
             queue: vec![],
             current: None,
+            mode: PlaybackMode::Album,
+            album_track: None,
             playing: false,
             stopped: true,
             position: 0.0,
@@ -62,7 +75,26 @@ impl Default for State {
 
 impl State {
     pub fn current_track(&self) -> Option<&Track> {
-        self.current.and_then(|i| self.queue.get(i))
+        match self.mode {
+            PlaybackMode::Album => self.album_track.as_ref(),
+            PlaybackMode::Queue => self.current.and_then(|i| self.queue.get(i)),
+        }
+    }
+
+    pub fn effective_shuffle(&self) -> bool {
+        self.mode == PlaybackMode::Queue && self.shuffle
+    }
+
+    pub fn effective_repeat(&self) -> Repeat {
+        if self.mode == PlaybackMode::Album && self.repeat == Repeat::Queue {
+            Repeat::Off
+        } else {
+            self.repeat
+        }
+    }
+
+    pub fn can_play(&self) -> bool {
+        self.current_track().is_some() || !self.browse.album.is_empty()
     }
 }
 
@@ -150,21 +182,25 @@ impl Session {
                     "Queue selection no longer available"
                 );
                 self.state.current = Some(index);
+                self.state.mode = PlaybackMode::Queue;
+                self.state.album_track = None;
                 self.state.position = 0.0;
                 self.state.playing = true;
                 self.state.stopped = false;
                 self.failed.clear();
+                self.failed_tracks.clear();
+                self.visited = (0..index).collect();
                 effects.push(self.load_current());
             }
             Command::Play | Command::TogglePlay if !self.state.playing => {
-                if self.state.current.is_none() && !self.state.queue.is_empty() {
-                    self.state.current = Some(0);
-                }
                 if self.state.current_track().is_some() {
                     self.failed.clear();
+                    self.failed_tracks.clear();
                     self.state.playing = true;
                     self.state.stopped = false;
                     effects.push(self.load_current());
+                } else {
+                    effects.extend(self.play_browser_selection());
                 }
             }
             Command::Pause | Command::TogglePlay => {
@@ -181,6 +217,7 @@ impl Session {
             }
             Command::Next => {
                 self.failed.clear();
+                self.failed_tracks.clear();
                 effects.extend(self.advance(false));
             }
             Command::Previous => {
@@ -191,6 +228,24 @@ impl Session {
                     self.state.current = Some(i.saturating_sub(1));
                     self.state.position = 0.0;
                     effects.push(self.load_current());
+                } else if let Some(track) = self.state.current_track() {
+                    let ids: Vec<_> = self
+                        .collection
+                        .albums
+                        .iter()
+                        .flat_map(|a| &a.tracks)
+                        .collect();
+                    if let Some(previous) = ids
+                        .iter()
+                        .position(|id| **id == track.id)
+                        .and_then(|i| ids.get(i.saturating_sub(1)))
+                        .and_then(|id| self.collection.track(id))
+                        .cloned()
+                    {
+                        self.state.album_track = Some(previous);
+                        self.state.position = 0.0;
+                        effects.push(self.load_current());
+                    }
                 }
             }
             Command::Seek(seconds) => {
@@ -231,14 +286,7 @@ impl Session {
                             if index < self.state.queue.len() {
                                 effects.push(self.load_current());
                             } else {
-                                self.state.current = if self.state.queue.is_empty() {
-                                    None
-                                } else {
-                                    Some(self.state.queue.len() - 1)
-                                };
-                                self.state.playing = false;
-                                self.state.stopped = true;
-                                effects.push(Effect::Stop);
+                                effects.extend(self.play_browser_selection());
                             }
                         }
                         Some(i) if index < i => self.state.current = Some(i - 1),
@@ -248,10 +296,6 @@ impl Session {
             }
             Command::Shuffle(shuffle) => {
                 self.state.shuffle = shuffle;
-                self.visited.clear();
-                if let Some(i) = self.state.current {
-                    self.visited.insert(i);
-                }
             }
             Command::Repeat(repeat) => self.state.repeat = repeat,
             Command::PlayAlbum { id, start } => {
@@ -265,10 +309,12 @@ impl Session {
                     .filter_map(|id| self.collection.track(id).cloned())
                     .collect();
                 anyhow::ensure!(start < queue.len(), "Track selection is outside the album");
-                self.state.queue = queue;
+                self.state.album_track = Some(queue[start].clone());
+                self.state.mode = PlaybackMode::Album;
                 self.failed.clear();
+                self.failed_tracks.clear();
                 self.visited.clear();
-                self.state.current = Some(start);
+                self.state.current = None;
                 self.state.position = 0.0;
                 self.state.playing = true;
                 self.state.stopped = false;
@@ -313,14 +359,11 @@ impl Session {
             }
             Command::Clear => {
                 self.state.queue.clear();
-                self.state.current = None;
-                self.state.position = 0.0;
-                self.state.playing = false;
-                self.state.stopped = true;
-                self.state.duration = 0.0;
                 self.failed.clear();
                 self.visited.clear();
-                effects.push(Effect::Stop);
+                if self.state.mode == PlaybackMode::Queue {
+                    effects.extend(self.play_browser_selection());
+                }
             }
         }
         self.save()?;
@@ -361,7 +404,10 @@ impl Session {
             Event::Failed { id, message } => {
                 if self.state.current_track().is_some_and(|t| t.id == id) {
                     self.state.errors.push(message);
-                    self.failed.insert(self.state.current.unwrap());
+                    self.failed_tracks.insert(id);
+                    if let Some(index) = self.state.current {
+                        self.failed.insert(index);
+                    }
                     let effects = self.advance(false);
                     self.save()?;
                     return Ok(effects);
@@ -370,6 +416,7 @@ impl Session {
             Event::Ended { id } => {
                 if self.state.current_track().is_some_and(|t| t.id == id) {
                     self.failed.clear();
+                    self.failed_tracks.clear();
                     let effects = self.advance(true);
                     self.save()?;
                     return Ok(effects);
@@ -396,7 +443,79 @@ impl Session {
         }
     }
 
+    fn play_browser_selection(&mut self) -> Vec<Effect> {
+        let browse = &self.state.browse;
+        let album = if browse.pane == 0 {
+            self.collection
+                .albums
+                .iter()
+                .find(|a| a.artist == browse.artist)
+        } else {
+            self.collection.album(&browse.album)
+        }
+        .or_else(|| self.collection.albums.first());
+        let target = album.and_then(|a| {
+            a.tracks
+                .get(if browse.pane == 2 { browse.track } else { 0 })
+        });
+        let track = target
+            .and_then(|target| {
+                self.collection
+                    .albums
+                    .iter()
+                    .flat_map(|a| &a.tracks)
+                    .skip_while(|id| *id != target)
+                    .find(|id| !self.failed_tracks.contains(*id))
+            })
+            .and_then(|id| self.collection.track(id))
+            .cloned();
+        self.state.mode = PlaybackMode::Album;
+        self.state.current = None;
+        self.state.album_track = track;
+        self.state.position = 0.0;
+        self.state.playing = self.state.album_track.is_some();
+        self.state.stopped = !self.state.playing;
+        if self.state.playing {
+            vec![self.load_current()]
+        } else {
+            self.state.duration = 0.0;
+            vec![Effect::Stop]
+        }
+    }
+
     fn advance(&mut self, natural: bool) -> Vec<Effect> {
+        if self.state.mode == PlaybackMode::Album {
+            let Some(track) = self.state.current_track() else {
+                return vec![];
+            };
+            let ids: Vec<_> = self
+                .collection
+                .albums
+                .iter()
+                .flat_map(|a| &a.tracks)
+                .collect();
+            let next = if natural && self.state.repeat == Repeat::Track {
+                Some(track.clone())
+            } else {
+                ids.iter()
+                    .position(|id| **id == track.id)
+                    .and_then(|i| {
+                        ids.iter()
+                            .skip(i + 1)
+                            .find(|id| !self.failed_tracks.contains(**id))
+                    })
+                    .and_then(|id| self.collection.track(id))
+                    .cloned()
+            };
+            self.state.position = 0.0;
+            if let Some(track) = next {
+                self.state.album_track = Some(track);
+                return vec![self.load_current()];
+            }
+            self.state.playing = false;
+            self.state.stopped = true;
+            return vec![Effect::Stop];
+        }
         let Some(current) = self.state.current else {
             return vec![];
         };
@@ -431,9 +550,7 @@ impl Session {
             self.state.current = Some(next);
             vec![self.load_current()]
         } else {
-            self.state.playing = false;
-            self.state.stopped = true;
-            vec![Effect::Stop]
+            self.play_browser_selection()
         }
     }
 

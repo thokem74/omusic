@@ -173,10 +173,10 @@ impl Ui {
                 }
                 KeyCode::Char('Q') => self.queue = !self.queue,
                 KeyCode::Esc => self.queue = false,
-                KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') => {
+                KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') if !self.queue => {
                     self.browse.pane = (self.browse.pane + 1) % 3
                 }
-                KeyCode::BackTab | KeyCode::Left | KeyCode::Char('h') => {
+                KeyCode::BackTab | KeyCode::Left | KeyCode::Char('h') if !self.queue => {
                     self.browse.pane = (self.browse.pane + 2) % 3
                 }
                 KeyCode::Down | KeyCode::Char('j') => self.move_selection(session, 1),
@@ -228,8 +228,10 @@ impl Ui {
                             .and_then(|a| a.tracks.get(self.browse.track))
                             .cloned()
                             .map(Command::AppendTrack)
-                    } else {
+                    } else if self.browse.pane == 1 {
                         Some(Command::AppendAlbum(self.browse.album.clone()))
+                    } else {
+                        None
                     };
                 }
                 KeyCode::Char('P') => {
@@ -238,8 +240,10 @@ impl Ui {
                         start: 0,
                     })
                 }
-                KeyCode::Enter if self.queue && !session.state().queue.is_empty() => {
-                    command = Some(Command::PlayQueue(self.queue_index))
+                KeyCode::Enter if self.queue => {
+                    if !session.state().queue.is_empty() {
+                        command = Some(Command::PlayQueue(self.queue_index));
+                    }
                 }
                 KeyCode::Enter if self.browse.pane < 2 => self.browse.pane += 1,
                 KeyCode::Enter => {
@@ -252,12 +256,12 @@ impl Ui {
             }
         }
         self.sync(session);
+        session.dispatch(Command::Browse(self.browse.clone()))?;
         let effects = if let Some(command) = command {
             session.dispatch(command)?
         } else {
             vec![]
         };
-        session.dispatch(Command::Browse(self.browse.clone()))?;
         Ok(effects)
     }
     fn move_selection(&mut self, session: &Session, delta: isize) {
@@ -360,7 +364,7 @@ impl Ui {
         }
         let track = state.current_track();
         let status = if state.playing { "▶" } else { "Ⅱ" };
-        let title = track.map_or("Nothing queued".into(), |t| {
+        let title = track.map_or("Nothing playing".into(), |t| {
             format!("{} — {} / {}", t.title, t.artist, t.album)
         });
         let progress = if state.duration > 0.0 {
@@ -371,14 +375,18 @@ impl Ui {
         let bar = format!("{}{}", "━".repeat(progress), "─".repeat(20 - progress));
         frame.render_widget(
             Paragraph::new(vec![
-                Line::from(format!(" {status} {title}")),
+                Line::from(format!(" {status} {title} · {:?} mode", state.mode)),
                 Line::from(format!(
                     " {} {bar} {}   vol {:.0}%   shuffle {}   repeat {:?}",
                     time(state.position),
                     time(state.duration),
                     state.volume,
-                    if state.shuffle { "on" } else { "off" },
-                    state.repeat
+                    if state.effective_shuffle() {
+                        "on"
+                    } else {
+                        "off"
+                    },
+                    state.effective_repeat()
                 )),
             ])
             .style(Style::default().fg(theme.green))
@@ -413,7 +421,7 @@ impl Ui {
             popup(
                 frame,
                 " Help · any key to close ",
-                "Tab / h l / ← →    switch pane\nj k / ↑ ↓         move selection\nEnter              open artist/album; play track\nP                  replace queue with selected album\na                  append selected album or track\nSpace              play / pause\nn / N              next / previous (restart after 3s)\n[ / ]              seek backward / forward 5s\n+ / -              volume\nz / r              shuffle / cycle repeat\nQ                  queue; d remove; J/K reorder; C clear\n/                  search collection (Esc closes)\nf / R              add folder / rescan\ne                  inspect errors\nq / Ctrl-C         quit and stop playback",
+                "Tab / h l / ← →    switch pane\nj k / ↑ ↓         move selection\nEnter              open artist/album; play track\nP                  play selected album (keep queue)\na                  append album in Albums / track in Tracks\nSpace              play / pause\nn / N              next / previous (restart after 3s)\n[ / ]              seek backward / forward 5s\n+ / -              volume\nz / r              queue shuffle / repeat off, track, queue\nQ                  queue; Enter play; d remove; J/K reorder; C clear\n/                  search collection (Esc closes)\nf / R              add folder / rescan\ne                  inspect errors\nq / Ctrl-C         quit and stop playback",
                 theme,
             );
         }
@@ -559,7 +567,9 @@ impl Ui {
         let items = session.state().queue.iter().enumerate().map(|(i, t)| {
             ListItem::new(format!(
                 "{} {:02}  {} — {}",
-                if Some(i) == session.state().current {
+                if session.state().mode == omusic::PlaybackMode::Queue
+                    && Some(i) == session.state().current
+                {
                     "▶"
                 } else {
                     " "
@@ -571,7 +581,10 @@ impl Ui {
         });
         frame.render_stateful_widget(
             List::new(items)
-                .block(Block::bordered().title(" Queue · d remove · J/K reorder · C clear "))
+                .block(Block::bordered().title(format!(
+                    " Queue · {} entries · d remove · J/K reorder · C clear ",
+                    session.state().queue.len()
+                )))
                 .highlight_style(Style::default().bg(theme.selection).fg(theme.accent)),
             area,
             &mut ListState::default().with_selected(Some(self.queue_index)),

@@ -11,7 +11,7 @@ pub mod desktop;
 pub mod playback;
 mod session;
 pub use collection::{Album, Collection, Track};
-pub use session::{Browse, Command, Effect, Event, Repeat, SearchResult, State};
+pub use session::{Browse, Command, Effect, Event, PlaybackMode, Repeat, SearchResult, State};
 
 /// The collection and remembered listening session.
 pub struct Session {
@@ -21,6 +21,7 @@ pub struct Session {
     pending_scan: bool,
     state: State,
     failed: std::collections::BTreeSet<usize>,
+    failed_tracks: std::collections::BTreeSet<String>,
     visited: std::collections::BTreeSet<usize>,
     rng: rand::rngs::StdRng,
 }
@@ -54,6 +55,13 @@ impl Session {
             .map(|v| serde_json::from_str(&v))
             .transpose()?
             .unwrap_or_default();
+        // Older snapshots stored every playing track as a queue entry.
+        if state.mode == PlaybackMode::Album
+            && state.album_track.is_none()
+            && state.current.is_some()
+        {
+            state.mode = PlaybackMode::Queue;
+        }
         state.playing = false;
         state.stopped = true;
         Ok(Self {
@@ -63,6 +71,7 @@ impl Session {
             pending_scan: false,
             state,
             failed: Default::default(),
+            failed_tracks: Default::default(),
             visited: Default::default(),
             rng: <rand::rngs::StdRng as rand::SeedableRng>::from_os_rng(),
         })

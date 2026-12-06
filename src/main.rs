@@ -212,6 +212,9 @@ fn run() -> Result<()> {
                 session.dispatch(Command::Report(error.to_string()))?;
             }
             ui.sync(&session);
+            if ui.browse != session.state().browse {
+                session.dispatch(Command::Browse(ui.browse.clone()))?;
+            }
             if theme_at.elapsed() > Duration::from_secs(1) {
                 theme = theme::Theme::read(&theme_path);
                 theme_at = Instant::now();

@@ -50,6 +50,377 @@ fn scan(session: &mut Session, root: &Path) {
 }
 
 #[test]
+fn browser_playback_preserves_the_explicit_queue() {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().join("music");
+    mp3(
+        &root.join("Album/1.mp3"),
+        "First",
+        "Aster",
+        Some("Aster"),
+        1,
+        1,
+    );
+    mp3(
+        &root.join("Album/2.mp3"),
+        "Last",
+        "Aster",
+        Some("Aster"),
+        1,
+        2,
+    );
+    let mut session = Session::open(&scratch.path().join("db")).unwrap();
+    scan(&mut session, &root);
+    let album = session.collection().albums[0].id.clone();
+    session
+        .dispatch(SessionCommand::AppendAlbum(album.clone()))
+        .unwrap();
+    session.dispatch(SessionCommand::PlayQueue(1)).unwrap();
+    let queue: Vec<_> = session.state().queue.iter().map(|t| t.id.clone()).collect();
+    session
+        .dispatch(SessionCommand::PlayAlbum {
+            id: album,
+            start: 0,
+        })
+        .unwrap();
+    assert_eq!(
+        session
+            .state()
+            .queue
+            .iter()
+            .map(|t| t.id.clone())
+            .collect::<Vec<_>>(),
+        queue
+    );
+    session.dispatch(SessionCommand::Clear).unwrap();
+    assert!(
+        session.state().playing,
+        "editing the explicit queue must not stop album playback"
+    );
+    assert_eq!(session.state().current_track().unwrap().title, "First");
+}
+
+fn playback_fixture() -> (tempfile::TempDir, Session) {
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().join("music");
+    for (file, title, artist, credit, disc, number) in [
+        ("A/CD 1/1", "A1", "Aster", "Aster", 1, 1),
+        ("A/CD 2/1", "A2", "Guest", "Aster", 2, 1),
+        ("B/1", "B1", "Aster", "Aster", 1, 1),
+        ("C/1", "C1", "Aster", "Various Artists", 1, 1),
+        ("C/2", "C2", "Mira", "Various Artists", 1, 2),
+        ("D/1", "D1", "Zed", "Zed", 1, 1),
+    ] {
+        mp3(
+            &root.join(format!("{file}.mp3")),
+            title,
+            artist,
+            Some(credit),
+            disc,
+            number,
+        );
+    }
+    let mut session = Session::open(&scratch.path().join("db")).unwrap();
+    scan(&mut session, &root);
+    (scratch, session)
+}
+
+fn track_id(session: &Session, title: &str) -> String {
+    session
+        .collection()
+        .tracks
+        .iter()
+        .find(|t| t.title == title)
+        .unwrap()
+        .id
+        .clone()
+}
+
+fn finish(session: &mut Session) {
+    let id = session.state().current_track().unwrap().id.clone();
+    session.event(Event::Ended { id }).unwrap();
+}
+
+#[test]
+fn album_mode_traverses_discs_albums_and_album_artists_once() {
+    let (_scratch, mut session) = playback_fixture();
+    session
+        .dispatch(SessionCommand::PlayTrack(track_id(&session, "A1")))
+        .unwrap();
+    assert!(session.state().queue.is_empty());
+    for expected in ["A1", "A2", "B1", "C1", "C2", "D1"] {
+        assert!(session.state().playing);
+        assert_eq!(session.state().current_track().unwrap().title, expected);
+        finish(&mut session);
+    }
+    assert!(!session.state().playing);
+    assert!(session.state().stopped);
+    assert!(session.state().queue.is_empty());
+}
+
+fn browse_track(session: &mut Session, title: &str, pane: usize) {
+    let track = session
+        .collection()
+        .track(&track_id(session, title))
+        .unwrap();
+    let album = session.collection().album(&track.album_id).unwrap();
+    let browse = omusic::Browse {
+        artist: album.artist.clone(),
+        album: album.id.clone(),
+        track: album.tracks.iter().position(|id| id == &track.id).unwrap(),
+        pane,
+    };
+    session.dispatch(SessionCommand::Browse(browse)).unwrap();
+}
+
+#[test]
+fn queue_requires_explicit_activation_and_returns_to_each_browser_column() {
+    let (_scratch, mut session) = playback_fixture();
+    for (pane, expected) in [(0, "A1"), (1, "B1"), (2, "A2")] {
+        session.dispatch(SessionCommand::Clear).unwrap();
+        browse_track(&mut session, "D1", 2);
+        let album = session
+            .collection()
+            .track(&track_id(&session, "A1"))
+            .unwrap()
+            .album_id
+            .clone();
+        let effects = session
+            .dispatch(SessionCommand::AppendAlbum(album))
+            .unwrap();
+        assert!(effects.is_empty());
+        session.dispatch(SessionCommand::Stop).unwrap();
+        // A fresh start without a current track uses browsing, not the prepared queue.
+        if pane == 0 {
+            session.dispatch(SessionCommand::TogglePlay).unwrap();
+            assert_eq!(session.state().current_track().unwrap().title, "D1");
+        }
+        session.dispatch(SessionCommand::PlayQueue(1)).unwrap();
+        assert_eq!(session.state().current_track().unwrap().title, "A2");
+        let current = session.state().current_track().unwrap().id.clone();
+        session
+            .event(Event::Position {
+                seconds: 12.0,
+                duration: 60.0,
+            })
+            .unwrap();
+        assert!(
+            session
+                .dispatch(SessionCommand::AppendTrack(track_id(&session, "C2")))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(session.state().position, 12.0);
+        assert_eq!(session.state().current_track().unwrap().id, current);
+        browse_track(&mut session, if pane == 1 { "B1" } else { "A2" }, pane);
+        finish(&mut session);
+        assert_eq!(session.state().current_track().unwrap().title, "C2");
+        finish(&mut session);
+        assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
+        assert_eq!(session.state().current_track().unwrap().title, expected);
+        assert_eq!(session.state().position, 0.0);
+        assert!(session.state().playing);
+        assert_eq!(session.state().queue.len(), 3);
+    }
+}
+
+#[test]
+fn queue_edits_preserve_current_identity_and_fall_back_to_album_mode() {
+    let (_scratch, mut session) = playback_fixture();
+    browse_track(&mut session, "D1", 2);
+    for title in ["A1", "A2", "B1"] {
+        session
+            .dispatch(SessionCommand::AppendTrack(track_id(&session, title)))
+            .unwrap();
+    }
+    session.dispatch(SessionCommand::PlayQueue(1)).unwrap();
+    session
+        .dispatch(SessionCommand::Move { from: 1, to: 0 })
+        .unwrap();
+    assert_eq!(session.state().current_track().unwrap().title, "A2");
+    session.dispatch(SessionCommand::Remove(0)).unwrap();
+    assert_eq!(session.state().current_track().unwrap().title, "A1");
+    session.dispatch(SessionCommand::PlayQueue(1)).unwrap();
+    session.dispatch(SessionCommand::Remove(1)).unwrap();
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
+    assert_eq!(session.state().current_track().unwrap().title, "D1");
+    session.dispatch(SessionCommand::PlayQueue(0)).unwrap();
+    session.dispatch(SessionCommand::Clear).unwrap();
+    assert!(session.state().queue.is_empty());
+    assert!(session.state().playing);
+    assert_eq!(session.state().current_track().unwrap().title, "D1");
+    session
+        .event(Event::Position {
+            seconds: 5.0,
+            duration: 60.0,
+        })
+        .unwrap();
+    session
+        .dispatch(SessionCommand::AppendTrack(track_id(&session, "A1")))
+        .unwrap();
+    session.dispatch(SessionCommand::Remove(0)).unwrap();
+    session.dispatch(SessionCommand::Clear).unwrap();
+    assert_eq!(session.state().position, 5.0);
+    assert_eq!(session.state().current_track().unwrap().title, "D1");
+}
+
+#[test]
+fn failed_queue_entries_return_to_album_mode_without_retry_loops() {
+    let (_scratch, mut session) = playback_fixture();
+    browse_track(&mut session, "A1", 2);
+    for title in ["A1", "A2"] {
+        session
+            .dispatch(SessionCommand::AppendTrack(track_id(&session, title)))
+            .unwrap();
+    }
+    session.dispatch(SessionCommand::PlayQueue(0)).unwrap();
+    session
+        .dispatch(SessionCommand::Repeat(omusic::Repeat::Queue))
+        .unwrap();
+    for expected in ["A1", "A2", "B1", "C1", "C2", "D1"] {
+        assert!(session.state().playing);
+        assert_eq!(session.state().current_track().unwrap().title, expected);
+        let id = session.state().current_track().unwrap().id.clone();
+        session
+            .event(Event::Failed {
+                id,
+                message: format!("Failed {expected}"),
+            })
+            .unwrap();
+        if expected == "A2" {
+            assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
+        }
+    }
+    assert!(session.state().stopped);
+    assert!(!session.state().playing);
+    assert_eq!(session.state().errors.len(), 6);
+    assert_eq!(session.state().queue.len(), 2);
+}
+
+#[test]
+fn transport_follows_the_active_source_and_repeat_scope() {
+    let (_scratch, mut session) = playback_fixture();
+    session
+        .dispatch(SessionCommand::AppendTrack(track_id(&session, "D1")))
+        .unwrap();
+    session.dispatch(SessionCommand::Shuffle(true)).unwrap();
+    session
+        .dispatch(SessionCommand::Repeat(omusic::Repeat::Queue))
+        .unwrap();
+    session
+        .dispatch(SessionCommand::PlayTrack(track_id(&session, "A2")))
+        .unwrap();
+    session.dispatch(SessionCommand::Previous).unwrap();
+    assert_eq!(session.state().current_track().unwrap().title, "A1");
+    session.dispatch(SessionCommand::Next).unwrap();
+    assert_eq!(session.state().current_track().unwrap().title, "A2");
+    session
+        .event(Event::Position {
+            seconds: 4.0,
+            duration: 60.0,
+        })
+        .unwrap();
+    session.dispatch(SessionCommand::Previous).unwrap();
+    assert_eq!(session.state().current_track().unwrap().title, "A2");
+    assert_eq!(session.state().position, 0.0);
+    session
+        .dispatch(SessionCommand::Repeat(omusic::Repeat::Track))
+        .unwrap();
+    finish(&mut session);
+    assert_eq!(session.state().current_track().unwrap().title, "A2");
+    session.dispatch(SessionCommand::Pause).unwrap();
+    session.dispatch(SessionCommand::TogglePlay).unwrap();
+    assert!(session.state().playing);
+    session.dispatch(SessionCommand::PlayQueue(0)).unwrap();
+    finish(&mut session);
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Queue);
+    assert_eq!(session.state().current_track().unwrap().title, "D1");
+    session
+        .dispatch(SessionCommand::Repeat(omusic::Repeat::Queue))
+        .unwrap();
+    finish(&mut session);
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Queue);
+    session
+        .dispatch(SessionCommand::PlayTrack(track_id(&session, "D1")))
+        .unwrap();
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
+    finish(&mut session);
+    assert!(
+        session.state().stopped,
+        "queue repeat must not loop the collection"
+    );
+    assert_eq!(session.state().queue.len(), 1);
+}
+
+#[test]
+fn both_playback_modes_restore_stopped_at_the_saved_position() {
+    let (scratch, mut session) = playback_fixture();
+    for mode in [omusic::PlaybackMode::Album, omusic::PlaybackMode::Queue] {
+        browse_track(&mut session, "C2", 2);
+        session.dispatch(SessionCommand::Clear).unwrap();
+        session
+            .dispatch(SessionCommand::AppendTrack(track_id(&session, "A1")))
+            .unwrap();
+        session
+            .dispatch(if mode == omusic::PlaybackMode::Queue {
+                SessionCommand::PlayQueue(0)
+            } else {
+                SessionCommand::PlayTrack(track_id(&session, "B1"))
+            })
+            .unwrap();
+        session
+            .event(Event::Position {
+                seconds: 17.0,
+                duration: 60.0,
+            })
+            .unwrap();
+        session.dispatch(SessionCommand::Volume(42.0)).unwrap();
+        let expected = session.state().current_track().unwrap().id.clone();
+        session.save().unwrap();
+        drop(session);
+        session = Session::open(&scratch.path().join("db")).unwrap();
+        assert_eq!(session.state().mode, mode);
+        assert!(session.state().stopped);
+        assert!(!session.state().playing);
+        assert_eq!(session.state().position, 17.0);
+        assert_eq!(session.state().volume, 42.0);
+        assert_eq!(session.state().queue.len(), 1);
+        assert_eq!(session.state().current_track().unwrap().id, expected);
+        assert_eq!(session.state().browse.pane, 2);
+        let effects = session.dispatch(SessionCommand::TogglePlay).unwrap();
+        assert!(session.state().playing);
+        assert!(effects.iter().any(|e| matches!(e, omusic::Effect::Load { track, position } if track.id == expected && *position == 17.0)));
+    }
+}
+
+#[test]
+fn shuffled_queue_from_middle_includes_appends_and_retained_replay() {
+    let (_scratch, mut session) = playback_fixture();
+    session.seed_shuffle(7);
+    browse_track(&mut session, "D1", 2);
+    for title in ["A1", "A2", "B1"] {
+        session
+            .dispatch(SessionCommand::AppendTrack(track_id(&session, title)))
+            .unwrap();
+    }
+    session.dispatch(SessionCommand::PlayQueue(1)).unwrap();
+    session.dispatch(SessionCommand::Shuffle(true)).unwrap();
+    finish(&mut session);
+    assert_eq!(session.state().current_track().unwrap().title, "B1");
+    session
+        .dispatch(SessionCommand::AppendTrack(track_id(&session, "C1")))
+        .unwrap();
+    finish(&mut session);
+    assert_eq!(session.state().current_track().unwrap().title, "C1");
+    finish(&mut session);
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
+    assert_eq!(session.state().current_track().unwrap().title, "D1");
+    session.dispatch(SessionCommand::PlayQueue(0)).unwrap();
+    assert_eq!(session.state().current_track().unwrap().title, "A1");
+    assert_eq!(session.state().queue.len(), 4);
+}
+
+#[test]
 fn album_artists_exclude_track_only_contributors_without_hiding_their_albums() {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().join("music");
@@ -250,14 +621,12 @@ fn queue_edits_and_playback_position_survive_a_stopped_restore() {
     scan(&mut session, &root);
     let album = session.collection().albums[0].id.clone();
     session
-        .dispatch(SessionCommand::PlayAlbum {
-            id: album.clone(),
-            start: 1,
-        })
+        .dispatch(SessionCommand::AppendAlbum(album.clone()))
         .unwrap();
     session
         .dispatch(SessionCommand::AppendAlbum(album))
         .unwrap();
+    session.dispatch(SessionCommand::PlayQueue(1)).unwrap();
     session
         .dispatch(SessionCommand::Move { from: 1, to: 0 })
         .unwrap();
@@ -279,11 +648,12 @@ fn queue_edits_and_playback_position_survive_a_stopped_restore() {
     assert_eq!(restored.state().current_track().unwrap().title, "Last");
     restored.dispatch(SessionCommand::Clear).unwrap();
     assert!(restored.state().queue.is_empty());
-    assert!(!restored.state().playing);
+    assert!(restored.state().playing);
+    assert_eq!(restored.state().mode, omusic::PlaybackMode::Album);
 }
 
 #[test]
-fn failed_entries_exhaust_the_queue_even_when_repeat_is_enabled() {
+fn failed_entries_exhaust_album_mode_even_when_queue_repeat_is_enabled() {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().join("music");
     mp3(
@@ -347,12 +717,12 @@ fn shuffle_visits_each_entry_once_without_reordering_the_queue() {
     session.seed_shuffle(7);
     scan(&mut session, &root);
     session
-        .dispatch(SessionCommand::PlayAlbum {
-            id: session.collection().albums[0].id.clone(),
-            start: 0,
-        })
+        .dispatch(SessionCommand::AppendAlbum(
+            session.collection().albums[0].id.clone(),
+        ))
         .unwrap();
     let original: Vec<_> = session.state().queue.iter().map(|t| t.id.clone()).collect();
+    session.dispatch(SessionCommand::PlayQueue(0)).unwrap();
     session.dispatch(SessionCommand::Shuffle(true)).unwrap();
     let mut visited = std::collections::BTreeSet::new();
     for _ in 0..3 {
@@ -360,7 +730,8 @@ fn shuffle_visits_each_entry_once_without_reordering_the_queue() {
         assert!(visited.insert(id.clone()));
         session.event(Event::Ended { id }).unwrap();
     }
-    assert!(!session.state().playing);
+    assert!(session.state().playing);
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
     assert_eq!(
         session
             .state()
@@ -407,7 +778,7 @@ fn search_playback_and_controls_share_the_session_interface() {
         .unwrap();
     session.dispatch(SessionCommand::PlayTrack(result)).unwrap();
     assert_eq!(session.state().current_track().unwrap().title, "Last");
-    assert_eq!(session.state().queue.len(), 2);
+    assert!(session.state().queue.is_empty());
     session
         .event(Event::Position {
             seconds: 14.0,
@@ -424,7 +795,7 @@ fn search_playback_and_controls_share_the_session_interface() {
     session.dispatch(SessionCommand::Play).unwrap();
     assert!(session.state().playing);
     session.dispatch(SessionCommand::Remove(0)).unwrap();
-    assert_eq!(session.state().current_track().unwrap().title, "Last");
+    assert_eq!(session.state().current_track().unwrap().title, "First");
 }
 
 #[test]
@@ -436,6 +807,9 @@ fn disconnected_roots_preserve_the_index_and_successful_scans_reconcile_deletion
     let mut session = Session::open(&scratch.path().join("db")).unwrap();
     scan(&mut session, &root);
     let id = session.collection().albums[0].id.clone();
+    session
+        .dispatch(SessionCommand::AppendAlbum(id.clone()))
+        .unwrap();
     session
         .dispatch(SessionCommand::PlayAlbum { id, start: 0 })
         .unwrap();
@@ -558,11 +932,11 @@ fn reordering_a_shuffled_queue_does_not_repeat_already_visited_entries() {
     session.seed_shuffle(7);
     scan(&mut session, &root);
     session
-        .dispatch(SessionCommand::PlayAlbum {
-            id: session.collection().albums[0].id.clone(),
-            start: 0,
-        })
+        .dispatch(SessionCommand::AppendAlbum(
+            session.collection().albums[0].id.clone(),
+        ))
         .unwrap();
+    session.dispatch(SessionCommand::PlayQueue(0)).unwrap();
     session.dispatch(SessionCommand::Shuffle(true)).unwrap();
     let first = session.state().current_track().unwrap().id.clone();
     session.event(Event::Ended { id: first.clone() }).unwrap();
@@ -575,6 +949,7 @@ fn reordering_a_shuffled_queue_does_not_repeat_already_visited_entries() {
         assert!(visited.insert(id.clone()));
         session.event(Event::Ended { id }).unwrap();
     }
-    assert!(!session.state().playing);
+    assert!(session.state().playing);
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
     assert_eq!(visited.len(), 3);
 }

@@ -25,24 +25,28 @@ Use absolute paths in this file; the shell expands `~` in CLI arguments, and the
 
 ## Controls
 
-These controls describe the current implementation. The agreed [playback-mode changes](docs/design.md#playback-modes) are documented but not implemented: they introduce separate album and queue modes, preserve the queue during browser playback, and return to album mode when the queue finishes or is cleared.
+Album mode follows tracks in disc/track order, then albums and album artists in browser order, stopping at collection end. Starting an album, browser track, or track search result preserves the explicit queue. Only `a` appends entries: the selected complete album in Albums or selected track in Tracks. Adding music leaves playback unchanged.
+
+Enter on a queue entry starts queue mode from that entry onward. Finished entries remain available, and additions during playback extend the sequence. When it finishes, return to album mode at the current browser selection, starting at position zero: the selected track in Tracks, the selected album's first track in Albums, or the selected album artist's first album and first track in Album artists. Overlays retain the last active browser column. Starting browser playback immediately exits queue mode and preserves its entries.
+
+Shuffle and repeat-queue apply only in queue mode; repeat-track works in either mode. Clearing during queue playback or removing its final active entry returns to album mode. Queue editing during album mode leaves playback running. Space pauses/resumes the current mode, or starts album mode from the browser selection if no playback has begun. Reopening restores the mode, current track, and position but waits for explicit play. See the [complete playback contract](docs/design.md#playback-modes).
 
 | Key | Action |
 | --- | --- |
 | Tab / Shift-Tab, h/l, left/right | Change browser column |
 | j/k, up/down | Move selection |
-| Enter | Open next column; play selected track within its complete album |
-| P | Replace queue and play the selected album from the beginning |
+| Enter | Open next column; play selected browser track in album mode; play selected queue entry in queue mode |
+| P | Play the selected album from the beginning, preserving the queue |
 | a | Append selected album in Albums, or selected track in Tracks |
-| Space | Play/pause; resume a restored queue |
+| Space | Play/pause; resume the remembered mode and position |
 | n / N | Next / previous; previous restarts after three seconds |
 | [ / ] | Seek backward/forward five seconds |
 | - / + | Volume down/up |
-| z / r | Toggle shuffle / cycle repeat off, track, queue |
+| z / r | Toggle queue shuffle / cycle repeat off, track, queue (queue repeat only in queue mode) |
 | / | Search artists, albums, and tracks; up/down to select, Enter to open/play |
 | Q | Open/close the queue |
 | d / J / K | Remove / move down / move up in the queue |
-| C | Clear the queue and stop (in queue view) |
+| C | Clear the queue (in queue view); active queue playback returns to album mode |
 | f / R | Add collection folder / rescan |
 | e | Inspect errors |
 | ? / Esc | Help / close the current overlay |
@@ -56,7 +60,7 @@ Album artist identifies the album; individual track artists remain visible. Comp
 
 When album-artist credits are missing, a shared nonempty track artist is used if all tracks agree; otherwise the display credit is Various Artists. Conflicting album-artist credits produce a warning and Various Artists. Explicit multiple ID3v2.4 artist values are recognized; combined strings such as `A feat. B`, `AC/DC`, or `Earth, Wind & Fire` remain intact and searchable. No credit inference rewrites tags.
 
-Temporarily unavailable roots keep their cached tracks and queue entries. A successful scan of an available root reconciles deleted tracks in the browser. Missing or corrupt queued files are reported and skipped; exhausting playable entries stops even under repeat.
+Temporarily unavailable roots keep their cached tracks and queue entries. A successful scan of an available root reconciles deleted tracks in the browser. Missing or corrupt tracks are reported and skipped. Exhausting playable queue entries returns to album mode even under repeat; album mode stops when no playable tracks remain.
 
 ## Desktop integration
 
@@ -91,4 +95,4 @@ dbus-run-session -- python3 scripts/smoke.py target/release/omusic --latency
 
 It uses isolated synthetic cached collections of 1,000, 3,000, and 10,834 tracks, with stopped playback and an empty queue. Each size measures five scroll-plus-Help interactions and checks a 200 ms response budget. Timings depend on the machine; this check is deliberately outside the default test suite.
 
-The [original specification](https://github.com/thokem74/omusic/issues/1), current [design](docs/design.md), [glossary](GLOSSARY.md), and [architecture decision](docs/adr/0001-application-owned-playback-session.md) document the project. The design supersedes the original specification's playback rules; those changes remain unimplemented. The five browser UX prototypes are preserved on the local `prototype/ux-library` branch; A — Library is the selected reference. They are throwaway code and are not shipped as the application.
+The [original specification](https://github.com/thokem74/omusic/issues/1), [playback-mode specification](https://github.com/thokem74/omusic/issues/4), current [design](docs/design.md), [glossary](GLOSSARY.md), and [architecture decision](docs/adr/0001-application-owned-playback-session.md) document the project. The playback-mode specification supersedes the original single-queue playback rules. The five browser UX prototypes are preserved on the local `prototype/ux-library` branch; A — Library is the selected reference. They are throwaway code and are not shipped as the application.
