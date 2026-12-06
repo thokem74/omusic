@@ -31,8 +31,14 @@ An album bringing together tracks credited to different artists under a shared a
 The section of an artist's browser page containing albums to which that artist contributes through track credits without being credited as the album artist.
 
 **Queue**:
-The ordered list of tracks selected for playback. Playing an album replaces this list; adding tracks or albums to it preserves the existing entries.
+The ordered list of explicitly added tracks, including tracks added together as an album. Played entries remain available until removed or cleared.
 _Avoid_: Playlist
 
+**Album mode**:
+The default playback mode, following tracks within albums, then albums within an album artist, then album artists in collection order.
+
+**Queue mode**:
+The playback mode that follows queue entries from the active entry onward before returning to album mode.
+
 **Session**:
-The browsing position, volume, and queue remembered between launches. Restoring a session does not start playback.
+The browsing position, volume, queue, playback mode, current track, and playback position remembered between launches. Restoring a session does not start playback.

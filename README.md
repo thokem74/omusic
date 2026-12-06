@@ -11,7 +11,7 @@ cargo build --release --locked
 ./target/release/omusic --root ~/Music
 ```
 
-The pinned stable Rust toolchain includes rustfmt and Clippy. The executable uses mpv over a private Unix socket; no mpv scripts or `playerctl` are required. SQLite is bundled at build time.
+The stable Rust toolchain is pinned to 1.98.1 in `rust-toolchain.toml` and includes rustfmt and Clippy. The executable uses mpv over a private Unix socket; no mpv scripts or `playerctl` are required. SQLite is bundled at build time.
 
 Use repeated `--root` arguments for multiple collection folders. Roots are remembered. Without explicit roots, Omusic uses configured roots, remembered roots, or your XDG music directory, falling back to `~/Music`. Press **f** to add another folder if the collection is empty or needs another location. Startup scans happen in the background; **R** rescans manually. Omusic only reads your music files.
 
@@ -24,6 +24,8 @@ roots = ["/absolute/path/to/music", "/absolute/path/to/more-music"]
 Use absolute paths in this file; the shell expands `~` in CLI arguments, and the in-app folder entry accepts `~/`. Session and collection data are stored at `$XDG_STATE_HOME/omusic/collection.sqlite3` (normally `~/.local/state/omusic/collection.sqlite3`). The private socket and single-instance lock live under `$XDG_RUNTIME_DIR/omusic`, with the state directory used as fallback. A second launch focuses the existing window when available and never starts competing audio.
 
 ## Controls
+
+These controls describe the current implementation. The agreed [playback-mode changes](docs/design.md#playback-modes) are documented but not implemented: they introduce separate album and queue modes, preserve the queue during browser playback, and return to album mode when the queue finishes or is cleared.
 
 | Key | Action |
 | --- | --- |
@@ -89,4 +91,4 @@ dbus-run-session -- python3 scripts/smoke.py target/release/omusic --latency
 
 It uses isolated synthetic cached collections of 1,000, 3,000, and 10,834 tracks, with stopped playback and an empty queue. Each size measures five scroll-plus-Help interactions and checks a 200 ms response budget. Timings depend on the machine; this check is deliberately outside the default test suite.
 
-The [specification](https://github.com/thokem74/omusic/issues/1), [design](docs/design.md), [glossary](GLOSSARY.md), and [architecture decision](docs/adr/0001-application-owned-playback-session.md) describe the agreed scope. The five browser UX prototypes are preserved on the local `prototype/ux-library` branch; A — Library is the selected reference. They are throwaway code and are not shipped as the application.
+The [original specification](https://github.com/thokem74/omusic/issues/1), current [design](docs/design.md), [glossary](GLOSSARY.md), and [architecture decision](docs/adr/0001-application-owned-playback-session.md) document the project. The design supersedes the original specification's playback rules; those changes remain unimplemented. The five browser UX prototypes are preserved on the local `prototype/ux-library` branch; A — Library is the selected reference. They are throwaway code and are not shipped as the application.

@@ -1,3 +1,5 @@
+The agreed [playback-mode follow-up](design.md#playback-modes) is documentation only. The verification records below cover the earlier implementation and do not validate the new playback contract. No implementation or runtime checks were performed for the documentation update.
+
 # Issue #1 verification
 
 Implemented [Omusic v1](https://github.com/thokem74/omusic/issues/1) on the current `main` branch. The selected UX prototype is preserved on local branch `prototype/ux-library`; production code is Rust.
