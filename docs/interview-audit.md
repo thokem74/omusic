@@ -4,7 +4,7 @@ Scope: reconcile every question already asked in this conversation with the user
 
 ## Result
 
-All 35 questions have answers: 26 in the original interview, six in the album-credit follow-up, and three in the Rust tooling follow-up. No previously asked design question remains unanswered.
+All 37 questions have answers: 26 in the original interview, six in the album-credit follow-up, three in the Rust tooling follow-up, and two in the Album artists column follow-up. No previously asked design question remains unanswered.
 
 The question numbers overlap across interviews. The groups below identify which interview each number belongs to.
 
@@ -20,6 +20,7 @@ The question numbers overlap across interviews. The groups below identify which 
 | Album credits | Q1–Q3 | Keep albums intact; display track credits; Appears on navigation | Yes to all |
 | Album credits | Q4–Q6 | Missing album artist; conflicting album artists; explicit contributors versus combined credit strings | Yes to all when these questions were repeated after the tooling discussion |
 | Rust tooling | Q7–Q9 | Default formatting; local/CI check gates; pinned stable toolchain | Yes to all |
+| Album artists column | Q1–Q2 | Keep track-only artists searchable with Appears on browsing while excluding them from the column; rename the column Album artists | Yes to all |
 
 The album-credit Q4–Q6 answers were not inferred from the earlier tooling answer. They were explicitly requested again and subsequently answered.
 

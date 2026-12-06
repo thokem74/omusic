@@ -68,6 +68,8 @@ The user confirmed the following refinements in a follow-up design interview:
 - Album artist and track artist are separate concepts. A compilation credited to Various Artists remains one complete album; differing track artists and guest credits do not split a coherent album.
 - Show each track's artist in album track lists, the queue, search results, and the playback strip when it differs from the album artist.
 - An artist's browser page includes an Appears on section for compilations and collaborations credited to other album artists. Opening one shows the complete album with that artist's tracks highlighted.
+- Label the first browser column **Album artists** and populate it only with resolved album display credits. Artists credited only on individual tracks remain searchable; opening their artist search result shows their Appears on browsing context without adding them to the Album artists column. Artists with album credits retain their Appears on section as well. The existing missing/conflicting album-artist fallback rules below still apply to column membership.
+- Verify that a compilation's track-only contributors are absent from Album artists but remain reachable through artist search, with complete albums and contribution highlighting. Also verify that inferred album artists and Various Artists remain in the column under the existing fallback rules.
 - Verification must cover a compilation with multiple track artists and an album with guest credits, including track-credit display and Appears on navigation.
 - When all album-artist credits are absent, use the shared track-artist credit if every track has the same nonempty credit; otherwise display Various Artists. This is an inferred display credit and does not modify file tags.
 - When album-artist credits conflict within an otherwise coherent album, keep the album intact, display Various Artists, show a metadata warning, and preserve original credits. Differing track-artist credits alone are not a metadata error.
@@ -84,6 +86,6 @@ The user selected **A — Library**, the three-column artists → albums → tra
 
 The throwaway browser simulation is preserved on the local `prototype/ux-library` branch at commit `94dac23ae233eae69434b72e2b4a110db29f3b8a`. Its `prototype-ux/README.md` explains the comparison, and variant A is the visual reference. The production implementation is a Rust TUI; the browser prototypes are removed from the implementation branch.
 
-The [interview answer audit](interview-audit.md) reconciles all 35 questions with the user's answers. No previously asked design question remains unanswered.
+The [interview answer audit](interview-audit.md) reconciles all 37 questions with the user's answers. No previously asked design question remains unanswered.
 
 The original design interview and the follow-up interviews on album credits and Rust development policy are complete. The actual collection path is still unknown; it does not block implementation or fixture-based verification. Routine implementation details may be chosen within the confirmed behavior. Revisit this design if implementation reveals a consequential trade-off that changes the user experience.
