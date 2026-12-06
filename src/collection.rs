@@ -42,6 +42,11 @@ pub struct Collection {
 }
 
 impl Collection {
+    /// Collection playback order, excluding duplicate Appears on memberships.
+    pub(crate) fn ordered_track_ids(&self) -> impl Iterator<Item = &String> {
+        self.albums.iter().flat_map(|album| &album.tracks)
+    }
+
     pub fn track(&self, id: &str) -> Option<&Track> {
         self.tracks.iter().find(|t| t.id == id)
     }

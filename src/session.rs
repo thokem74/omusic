@@ -47,6 +47,8 @@ pub struct State {
     pub repeat: Repeat,
     #[serde(default)]
     pub shuffle: bool,
+    #[serde(default)]
+    pub(crate) visited: std::collections::BTreeSet<usize>,
     #[serde(skip)]
     pub quitting: bool,
 }
@@ -68,6 +70,7 @@ impl Default for State {
             errors: vec![],
             repeat: Repeat::Off,
             shuffle: false,
+            visited: Default::default(),
             quitting: false,
         }
     }
@@ -189,7 +192,7 @@ impl Session {
                 self.state.stopped = false;
                 self.failed.clear();
                 self.failed_tracks.clear();
-                self.visited = (0..index).collect();
+                self.state.visited = (0..index).collect();
                 effects.push(self.load_current());
             }
             Command::Play | Command::TogglePlay if !self.state.playing => {
@@ -229,12 +232,7 @@ impl Session {
                     self.state.position = 0.0;
                     effects.push(self.load_current());
                 } else if let Some(track) = self.state.current_track() {
-                    let ids: Vec<_> = self
-                        .collection
-                        .albums
-                        .iter()
-                        .flat_map(|a| &a.tracks)
-                        .collect();
+                    let ids: Vec<_> = self.collection.ordered_track_ids().collect();
                     if let Some(previous) = ids
                         .iter()
                         .position(|id| **id == track.id)
@@ -274,7 +272,8 @@ impl Session {
                         .filter(|i| **i != index)
                         .map(|i| if *i > index { *i - 1 } else { *i })
                         .collect();
-                    self.visited = self
+                    self.state.visited = self
+                        .state
                         .visited
                         .iter()
                         .filter(|i| **i != index)
@@ -303,17 +302,16 @@ impl Session {
                     .collection
                     .album(&id)
                     .ok_or_else(|| anyhow::anyhow!("Album no longer available"))?;
-                let queue: Vec<_> = album
+                let track = album
                     .tracks
-                    .iter()
-                    .filter_map(|id| self.collection.track(id).cloned())
-                    .collect();
-                anyhow::ensure!(start < queue.len(), "Track selection is outside the album");
-                self.state.album_track = Some(queue[start].clone());
+                    .get(start)
+                    .and_then(|id| self.collection.track(id))
+                    .ok_or_else(|| anyhow::anyhow!("Track selection is outside the album"))?;
+                self.state.album_track = Some(track.clone());
                 self.state.mode = PlaybackMode::Album;
                 self.failed.clear();
                 self.failed_tracks.clear();
-                self.visited.clear();
+                self.state.visited.clear();
                 self.state.current = None;
                 self.state.position = 0.0;
                 self.state.playing = true;
@@ -347,7 +345,7 @@ impl Session {
                     };
                     self.state.current = self.state.current.map(remap);
                     self.failed = self.failed.iter().copied().map(remap).collect();
-                    self.visited = self.visited.iter().copied().map(remap).collect();
+                    self.state.visited = self.state.visited.iter().copied().map(remap).collect();
                 }
             }
             Command::Volume(volume) => {
@@ -360,7 +358,7 @@ impl Session {
             Command::Clear => {
                 self.state.queue.clear();
                 self.failed.clear();
-                self.visited.clear();
+                self.state.visited.clear();
                 if self.state.mode == PlaybackMode::Queue {
                     effects.extend(self.play_browser_selection());
                 }
@@ -435,7 +433,7 @@ impl Session {
             .clone();
         self.state.duration = track.duration;
         if let Some(i) = self.state.current {
-            self.visited.insert(i);
+            self.state.visited.insert(i);
         }
         Effect::Load {
             track: Box::new(track),
@@ -461,9 +459,7 @@ impl Session {
         let track = target
             .and_then(|target| {
                 self.collection
-                    .albums
-                    .iter()
-                    .flat_map(|a| &a.tracks)
+                    .ordered_track_ids()
                     .skip_while(|id| *id != target)
                     .find(|id| !self.failed_tracks.contains(*id))
             })
@@ -488,12 +484,7 @@ impl Session {
             let Some(track) = self.state.current_track() else {
                 return vec![];
             };
-            let ids: Vec<_> = self
-                .collection
-                .albums
-                .iter()
-                .flat_map(|a| &a.tracks)
-                .collect();
+            let ids: Vec<_> = self.collection.ordered_track_ids().collect();
             let next = if natural && self.state.repeat == Repeat::Track {
                 Some(track.clone())
             } else {
@@ -523,10 +514,10 @@ impl Session {
             Some(current)
         } else if self.state.shuffle {
             let mut candidates: Vec<_> = (0..self.state.queue.len())
-                .filter(|i| !self.visited.contains(i) && !self.failed.contains(i))
+                .filter(|i| !self.state.visited.contains(i) && !self.failed.contains(i))
                 .collect();
             if candidates.is_empty() && self.state.repeat == Repeat::Queue {
-                self.visited.clear();
+                self.state.visited.clear();
                 candidates = (0..self.state.queue.len())
                     .filter(|i| !self.failed.contains(i))
                     .collect();

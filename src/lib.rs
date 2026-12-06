@@ -22,7 +22,6 @@ pub struct Session {
     state: State,
     failed: std::collections::BTreeSet<usize>,
     failed_tracks: std::collections::BTreeSet<String>,
-    visited: std::collections::BTreeSet<usize>,
     rng: rand::rngs::StdRng,
 }
 
@@ -62,6 +61,12 @@ impl Session {
         {
             state.mode = PlaybackMode::Queue;
         }
+        if state.mode == PlaybackMode::Queue
+            && state.visited.is_empty()
+            && let Some(current) = state.current
+        {
+            state.visited = (0..=current).collect();
+        }
         state.playing = false;
         state.stopped = true;
         Ok(Self {
@@ -72,7 +77,6 @@ impl Session {
             state,
             failed: Default::default(),
             failed_tracks: Default::default(),
-            visited: Default::default(),
             rng: <rand::rngs::StdRng as rand::SeedableRng>::from_os_rng(),
         })
     }

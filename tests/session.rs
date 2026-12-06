@@ -421,6 +421,32 @@ fn shuffled_queue_from_middle_includes_appends_and_retained_replay() {
 }
 
 #[test]
+fn shuffled_queue_restore_preserves_remaining_entries() {
+    let (scratch, mut session) = playback_fixture();
+    for title in ["A1", "A2", "B1"] {
+        session
+            .dispatch(SessionCommand::AppendTrack(track_id(&session, title)))
+            .unwrap();
+    }
+    session.dispatch(SessionCommand::Shuffle(true)).unwrap();
+    session.dispatch(SessionCommand::PlayQueue(1)).unwrap();
+    session.save().unwrap();
+    drop(session);
+    let mut session = Session::open(&scratch.path().join("db")).unwrap();
+    session.seed_shuffle(7);
+    session.dispatch(SessionCommand::Play).unwrap();
+    finish(&mut session);
+    assert_eq!(session.state().current_track().unwrap().title, "B1");
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Queue);
+    session.save().unwrap();
+    drop(session);
+    let mut session = Session::open(&scratch.path().join("db")).unwrap();
+    session.dispatch(SessionCommand::Play).unwrap();
+    finish(&mut session);
+    assert_eq!(session.state().mode, omusic::PlaybackMode::Album);
+}
+
+#[test]
 fn album_artists_exclude_track_only_contributors_without_hiding_their_albums() {
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path().join("music");
